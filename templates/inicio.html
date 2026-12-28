@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Robô de comunicados</title>
+<style>
+:root{--fundo:#f3f5f1;--papel:#fff;--tinta:#1c2a25;--suave:#5b6a63;--linha:#d5dcd5;--verde:#17634a;--verde2:#e0eee7;--erro:#a3341f;--erro2:#fae9e4;color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fundo);color:var(--tinta);font:16px/1.5 "Segoe UI",system-ui,sans-serif}
+main{max-width:860px;margin:0 auto;padding:36px 20px 72px}
+h1{font-size:30px;line-height:1.15;margin:0 0 6px;letter-spacing:-.02em}
+p{margin:0}.suave{color:var(--suave)}
+.entrada{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center;margin:26px 0;padding:18px 0;border-block:1px solid var(--linha)}
+.entrada form{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+input[type=file]{max-width:100%;font:inherit;font-size:14px}
+button{font:inherit;font-weight:600;padding:9px 16px;border-radius:7px;border:1px solid var(--verde);background:var(--verde);color:#fff;cursor:pointer}
+button.leve{background:transparent;color:var(--verde)}
+button:hover{filter:brightness(1.12)}button.leve:hover{background:var(--verde2);filter:none}
+:focus-visible{outline:3px solid #e0a63a;outline-offset:2px}
+.msg{padding:9px 14px;border-radius:7px;margin-bottom:8px;background:var(--verde2)}
+.msg.erro{background:var(--erro2);color:var(--erro)}
+.totais{display:flex;flex-wrap:wrap;gap:6px 24px;margin:26px 0 14px;font-weight:600}
+article{background:var(--papel);border:1px solid var(--linha);border-radius:10px;padding:18px 20px;margin-bottom:14px}
+.topo{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px}
+h2{font-size:18px;margin:0}
+.topo p,.aviso{font-size:14px}.aviso{color:var(--erro);margin-top:6px}
+label{display:block;font-size:14px;font-weight:600;margin:14px 0 4px}
+input[type=text],textarea{width:100%;font:inherit;color:inherit;padding:9px 11px;border:1px solid #aebab2;border-radius:7px;background:#fff}
+textarea{min-height:262px;resize:vertical}
+.acoes{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+summary{cursor:pointer;margin-top:8px;color:var(--verde);font-weight:600;font-size:14px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:10px 0 0}
+</style>
+</head>
+<body><main>
+<h1>Robô de comunicados</h1>
+<p class="suave">Aurora Café, empresa fictícia. Nada sai sem a sua aprovação.</p>
+
+<section class="entrada" aria-label="Importar planilha">
+  <form method="post" action="{{ url_for('importar') }}" enctype="multipart/form-data">
+    <input type="hidden" name="codigo" value="{{ codigo }}">
+    <input type="file" name="planilha" accept=".xlsx" aria-label="Planilha .xlsx" required>
+    <button>Importar planilha</button>
+  </form>
+  <form method="post" action="{{ url_for('importar') }}">
+    <input type="hidden" name="codigo" value="{{ codigo }}">
+    <button class="leve" name="exemplo" value="1">Usar exemplo</button>
+  </form>
+</section>
+
+<div role="status">
+{% for categoria, texto in get_flashed_messages(with_categories=true) %}
+<p class="msg {{ categoria }}">{{ texto }}</p>
+{% endfor %}
+</div>
+
+<p class="suave">
+  Textos: {{ "escritos por IA" if tem_ia else "modelos prontos (sem chave de IA)" }}.
+  Envio: {% if modo == "arquivo" %}simulado, salvo na pasta saida/.{% elif destino_teste %}real, tudo para {{ destino_teste }}.{% else %}real, para os destinatários.{% endif %}
+</p>
+
+{% if comunicados %}
+<div class="totais">
+  <span>Para revisar: {{ totais.get("pendente", 0) }}</span>
+  <span>{{ "Salvos" if modo == "arquivo" else "Enviados" }}: {{ totais.get("enviado", 0) }}</span>
+  {% if totais.get("recusado") %}<span>Recusados: {{ totais["recusado"] }}</span>{% endif %}
+  {% if totais.get("erro") %}<span>Com erro: {{ totais["erro"] }}</span>{% endif %}
+</div>
+{% endif %}
+
+{% for c in comunicados %}
+<article>
+  <div class="topo">
+    <h2>{{ c["nome"] }}</h2>
+    <p class="suave">{{ tipos[c["tipo"]] }} · {{ "escrito por IA" if c["origem"] == "ia" else "modelo pronto" }}</p>
+  </div>
+  <p class="suave">{{ c["email"] }}</p>
+  {% if c["aviso"] %}<p class="aviso">{{ c["aviso"] }}</p>{% endif %}
+  {% if c["status"] in ("pendente", "erro") %}
+  <form method="post" action="{{ url_for('aprovar', id_=c['id']) }}">
+    <input type="hidden" name="codigo" value="{{ codigo }}">
+    <label for="a{{ c['id'] }}">Assunto</label>
+    <input type="text" id="a{{ c['id'] }}" name="assunto" value="{{ c['assunto'] }}" maxlength="120" required>
+    <label for="m{{ c['id'] }}">Mensagem</label>
+    <textarea id="m{{ c['id'] }}" name="corpo" required>{{ c["corpo"] }}</textarea>
+    <div class="acoes">
+      <button>{{ "Tentar de novo" if c["status"] == "erro" else "Aprovar" }}</button>
+      <button class="leve" formaction="{{ url_for('recusar', id_=c['id']) }}" formnovalidate>Recusar</button>
+      {% if tem_ia and c["origem"] != "ia" and c["status"] == "pendente" %}
+      <button class="leve" formaction="{{ url_for('reescrever', id_=c['id']) }}" formnovalidate>Escrever com IA</button>
+      {% endif %}
+    </div>
+  </form>
+  {% else %}
+  {% if c["status"] == "enviando" %}<p class="aviso">O envio foi interrompido. Confira se o e-mail saiu antes de mandar outro.</p>{% endif %}
+  <details><summary>{{ {"enviado": "Aprovado em " ~ (c["enviado_em"] or ""), "recusado": "Recusado", "enviando": "Envio interrompido"}[c["status"]] }}</summary>
+  <pre><strong>{{ c["assunto"] }}</strong>
+
+{{ c["corpo"] }}</pre></details>
+  {% endif %}
+</article>
+{% else %}
+<p style="margin-top:26px">Nenhum comunicado ainda. Importe uma planilha ou use o exemplo.</p>
+{% endfor %}
+</main></body>
+</html>
